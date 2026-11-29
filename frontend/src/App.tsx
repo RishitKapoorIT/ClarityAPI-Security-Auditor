@@ -3,46 +3,67 @@ import { LoginScreen } from './components/LoginScreen';
 import { Layout } from './components/Layout';
 import { ScanSetup } from './components/ScanSetup';
 import { JwtInspector } from './components/JwtInspector';
+import { LogTriageView } from './components/LogTriageView';
 import { ResultsView } from './components/ResultsView';
+import { ProfileView } from './components/ProfileView';
+import { AdminView } from './components/AdminView';
 import { HelperMascot } from './components/HelperMascot';
-import type { AppPage, ScanResponse } from './types';
+import { clearSessionUser, getCurrentSessionUser, saveScanRecord } from './utils/storage';
+import type { AppPage, ScanResponse, UserAccount } from './types';
 
 export function App() {
-  const [analystName, setAnalystName] = useState<string | null>(null);
+  const [user, setUser] = useState<UserAccount | null>(() => getCurrentSessionUser());
   const [page, setPage] = useState<Exclude<AppPage, 'login'>>('scan');
   const [latestScan, setLatestScan] = useState<ScanResponse | null>(null);
 
-  const activePage: AppPage = analystName ? page : 'login';
+  const activePage: AppPage = user ? page : 'login';
 
   return (
     <>
-      {!analystName ? (
+      {!user ? (
         <LoginScreen
-          onLogin={(name) => {
-            setAnalystName(name);
+          onLogin={(loggedInUser) => {
+            setUser(loggedInUser);
             setPage('scan');
           }}
         />
       ) : (
         <Layout
-          analystName={analystName}
+          user={user}
           currentPage={page}
           onNavigate={setPage}
-          onLogout={() => setAnalystName(null)}
+          onLogout={() => {
+            clearSessionUser();
+            setUser(null);
+            setLatestScan(null);
+          }}
           findingsCount={latestScan?.findings.length ?? 0}
         >
           {page === 'scan' && (
             <ScanSetup
               onScanComplete={(res) => {
+                saveScanRecord(user.username, res);
                 setLatestScan(res);
                 setPage('results');
               }}
             />
           )}
           {page === 'jwt' && <JwtInspector />}
+          {page === 'logs' && <LogTriageView />}
           {page === 'results' && (
             <ResultsView scan={latestScan} onGoToScan={() => setPage('scan')} />
           )}
+          {page === 'profile' && (
+            <ProfileView
+              user={user}
+              onOpenReport={(scan) => {
+                setLatestScan(scan);
+                setPage('results');
+              }}
+              onStartScan={() => setPage('scan')}
+            />
+          )}
+          {page === 'admin' && user.role === 'admin' && <AdminView />}
         </Layout>
       )}
 

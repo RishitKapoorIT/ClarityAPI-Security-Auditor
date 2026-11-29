@@ -1,9 +1,9 @@
 """API configuration hygiene checks: security headers, CORS, rate limiting, and error leaks."""
 
-from typing import Optional
+from typing import Any, Optional
 import httpx
 
-from app.models import EndpointSpec, Finding, Severity
+from app.models import EndpointSpec, Finding, IrPlaybook, Severity
 
 STACK_TRACE_MARKERS = (
     "traceback (most recent call last)",
@@ -21,11 +21,13 @@ async def audit_hygiene(
     base_url: str,
     endpoints: list[EndpointSpec],
     auth_token: Optional[str] = None,
+    custom_headers: Optional[dict[str, str]] = None,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> list[Finding]:
     """Check security headers, permissive CORS, rate-limit headers, and verbose error leaks."""
     findings: list[Finding] = []
     target = base_url.rstrip("/")
-    headers = {"Origin": "https://untrusted-origin.example"}
+    headers: dict[str, str] = {**(custom_headers or {}), "Origin": "https://untrusted-origin.example"}
     if auth_token:
         headers["Authorization"] = f"Bearer {auth_token.strip()}"
 
@@ -34,7 +36,11 @@ async def audit_hygiene(
         first_path = endpoints[0].path.replace("{id}", "1").lstrip("/")
         probe_url = f"{target}/{first_path}"
 
-    async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+    client_kwargs: dict[str, Any] = {"timeout": 8.0, "follow_redirects": False}
+    if transport is not None:
+        client_kwargs["transport"] = transport
+
+    async with httpx.AsyncClient(**client_kwargs) as client:
         try:
             resp = await client.get(probe_url, headers=headers)
         except httpx.RequestError as exc:
@@ -74,6 +80,9 @@ async def audit_hygiene(
                     evidence=f"Missing: {', '.join(missing_headers)}",
                     remediation="Add 'X-Content-Type-Options: nosniff', 'Cache-Control: no-store', and HSTS (for HTTPS) via middleware.",
                     curl_poc=f"curl -I '{probe_url}'",
+                    owasp_category="API8:2023 Security Misconfiguration",
+                    mitre_id="T1562",
+                    mitre_name="Impair Defenses",
                 )
             )
         else:
@@ -87,6 +96,7 @@ async def audit_hygiene(
                     description="Recommended security headers were found on the response.",
                     evidence="X-Content-Type-Options and Cache-Control present.",
                     remediation="No action needed.",
+                    owasp_category="API8:2023 Security Misconfiguration",
                 )
             )
 
@@ -105,6 +115,14 @@ async def audit_hygiene(
                     evidence=f"ACAO={acao}, ACAC={acac}",
                     remediation="Restrict Access-Control-Allow-Origin to an explicit allowlist of trusted domains.",
                     curl_poc=f"curl -I '{probe_url}' -H 'Origin: https://untrusted-origin.example'",
+                    owasp_category="API8:2023 Security Misconfiguration",
+                    mitre_id="T1189",
+                    mitre_name="Drive-by Compromise / Cross-Origin Abuse",
+                    ir_playbook=IrPlaybook(
+                        containment="Disable credentialed CORS reflection at the API gateway.",
+                        eradication="Replace dynamic Origin reflection with a static allowlist.",
+                        verification="Send Origin: https://untrusted-origin.example and confirm ACAO is absent.",
+                    ),
                 )
             )
         elif acao == "*":
@@ -118,6 +136,9 @@ async def audit_hygiene(
                     description="Access-Control-Allow-Origin is set to '*', allowing any website to read unauthenticated responses.",
                     evidence="Access-Control-Allow-Origin: *",
                     remediation="Restrict CORS origins to your known frontend domains if the API serves sensitive data.",
+                    owasp_category="API8:2023 Security Misconfiguration",
+                    mitre_id="T1189",
+                    mitre_name="Cross-Origin Access",
                 )
             )
 
@@ -137,6 +158,9 @@ async def audit_hygiene(
                     description="Standard rate-limit headers (X-RateLimit-Limit / RateLimit-Limit) were not observed.",
                     evidence="Rate-limit headers absent on response.",
                     remediation="Implement per-IP/per-token rate limiting (e.g., SlowAPI or API gateway throttling) to mitigate abuse.",
+                    owasp_category="API4:2023 Unrestricted Resource Consumption",
+                    mitre_id="T1499",
+                    mitre_name="Endpoint Denial of Service",
                 )
             )
 
@@ -157,6 +181,14 @@ async def audit_hygiene(
                         evidence=err_resp.text[:220],
                         remediation="Disable debug mode in production and return generic JSON error messages.",
                         curl_poc=f"curl -i '{not_found_url}'",
+                        owasp_category="API8:2023 Security Misconfiguration",
+                        mitre_id="T1082",
+                        mitre_name="System Information Discovery",
+                        ir_playbook=IrPlaybook(
+                            containment="Disable debug/traceback flags in production environment settings.",
+                            eradication="Register a global exception handler returning sanitized error codes.",
+                            verification="Request an invalid route and confirm no file paths or tracebacks appear.",
+                        ),
                     )
                 )
         except httpx.RequestError:

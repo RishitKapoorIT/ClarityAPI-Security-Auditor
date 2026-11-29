@@ -1,6 +1,23 @@
 export type Severity = 'high' | 'medium' | 'low' | 'info' | 'pass';
 
-export type AppPage = 'login' | 'scan' | 'jwt' | 'results';
+export type AppPage = 'login' | 'scan' | 'jwt' | 'logs' | 'results' | 'profile' | 'admin';
+
+export type UserRole = 'user' | 'admin';
+
+export interface UserAccount {
+  username: string;
+  password: string;
+  displayName: string;
+  role: UserRole;
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export interface IrPlaybook {
+  containment: string;
+  eradication: string;
+  verification: string;
+}
 
 export interface EndpointSpec {
   method: string;
@@ -20,6 +37,10 @@ export interface Finding {
   evidence: string;
   remediation: string;
   curl_poc: string;
+  owasp_category?: string;
+  mitre_id?: string;
+  mitre_name?: string;
+  ir_playbook?: IrPlaybook | null;
 }
 
 export interface JwtAuditResponse {
@@ -60,13 +81,48 @@ export interface ScanResponse {
   summary: ScanSummary;
 }
 
+export interface StoredScanRecord {
+  id: string;
+  username: string;
+  savedAt: string;
+  scan: ScanResponse;
+}
+
 export interface ScanRequestPayload {
   base_url: string;
   openapi_spec?: string;
   endpoints?: EndpointSpec[];
   user_a_token?: string;
   user_b_token?: string;
+  custom_headers?: Record<string, string>;
   run_jwt_checks: boolean;
   run_bola_checks: boolean;
   run_hygiene_checks: boolean;
+}
+
+export interface LogIncident {
+  id: string;
+  title: string;
+  severity: Severity;
+  source_ip: string;
+  mitre_id: string;
+  mitre_name: string;
+  count: number;
+  description: string;
+  sample_lines: string[];
+  ir_playbook: IrPlaybook;
+}
+
+export interface LogTriageSummary {
+  total_lines: number;
+  parsed_lines: number;
+  total_incidents: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface LogTriageResponse {
+  incidents: LogIncident[];
+  summary: LogTriageSummary;
 }

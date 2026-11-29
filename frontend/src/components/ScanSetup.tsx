@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, FileCode2, Users, CheckSquare, Sparkles, AlertCircle } from 'lucide-react';
+import { Play, FileCode2, Users, CheckSquare, Sparkles, AlertCircle, Upload, Plus, Trash2 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import type { EndpointSpec, ScanResponse } from '../types';
 
@@ -10,8 +10,8 @@ interface ScanSetupProps {
 const DEMO_OPENAPI = JSON.stringify(
   {
     openapi: '3.0.0',
-    info: { title: 'DemoShop Practice API', version: '1.0.0' },
-    servers: [{ url: 'http://localhost:8001' }],
+    info: { title: 'ClarityAPI Built-in Demo', version: '1.0.0' },
+    servers: [{ url: '/api/demo' }],
     paths: {
       '/users/{id}': {
         get: { summary: 'Get user profile (Intentional BOLA + weak JWT)', security: [{ bearerAuth: [] }] },
@@ -29,11 +29,12 @@ const DEMO_OPENAPI = JSON.stringify(
 );
 
 export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
-  const [baseUrl, setBaseUrl] = useState('http://localhost:8001');
+  const [baseUrl, setBaseUrl] = useState('/api/demo');
   const [openapiSpec, setOpenapiSpec] = useState('');
   const [parsedEndpoints, setParsedEndpoints] = useState<EndpointSpec[]>([]);
   const [userAToken, setUserAToken] = useState('');
   const [userBToken, setUserBToken] = useState('');
+  const [customHeaders, setCustomHeaders] = useState<{ key: string; value: string }[]>([]);
   const [runJwt, setRunJwt] = useState(true);
   const [runBola, setRunBola] = useState(true);
   const [runHygiene, setRunHygiene] = useState(true);
@@ -43,27 +44,37 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
 
   const handleLoadDemo = async () => {
     setError('');
-    setBaseUrl('http://localhost:8001');
+    setBaseUrl('/api/demo');
     setOpenapiSpec(DEMO_OPENAPI);
     try {
       const parsed = await apiClient.parseOpenApi(DEMO_OPENAPI);
       setParsedEndpoints(parsed.endpoints);
-      setStatusMsg('Loaded DemoShop OpenAPI spec.');
-    } catch {
-      setStatusMsg('Loaded DemoShop spec text.');
+      const toks = await apiClient.getDemoTokens();
+      setUserAToken(toks.user_a_token || '');
+      setUserBToken(toks.user_b_token || '');
+      setStatusMsg('Loaded built-in /api/demo spec + live User A & User B tokens!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reach backend demo endpoint.');
     }
+  };
 
-    try {
-      const res = await fetch('http://localhost:8001/demo-tokens');
-      if (res.ok) {
-        const toks = await res.json();
-        setUserAToken(toks.user_a_token || '');
-        setUserBToken(toks.user_b_token || '');
-        setStatusMsg('Loaded DemoShop spec + live User A & User B tokens from port 8001!');
+  const handleSpecUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const content = String(reader.result || '');
+      setOpenapiSpec(content);
+      try {
+        const parsed = await apiClient.parseOpenApi(content);
+        if (parsed.server_url) setBaseUrl(parsed.server_url);
+        setParsedEndpoints(parsed.endpoints);
+        setStatusMsg(`Uploaded & discovered ${parsed.endpoints.length} endpoint(s) from ${file.name}.`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to parse uploaded spec.');
       }
-    } catch {
-      // Demo target may not be running yet; that's fine
-    }
+    };
+    reader.readAsText(file);
   };
 
   const handleParseSpec = async () => {
@@ -87,6 +98,11 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
       setError('Please provide a target Base URL.');
       return;
     }
+    const headerMap: Record<string, string> = {};
+    for (const h of customHeaders) {
+      if (h.key.trim()) headerMap[h.key.trim()] = h.value;
+    }
+
     setLoading(true);
     try {
       const result = await apiClient.runScan({
@@ -95,6 +111,7 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
         endpoints: parsedEndpoints,
         user_a_token: userAToken.trim() || undefined,
         user_b_token: userBToken.trim() || undefined,
+        custom_headers: headerMap,
         run_jwt_checks: runJwt,
         run_bola_checks: runBola,
         run_hygiene_checks: runHygiene,
@@ -113,7 +130,7 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">API Security Audit</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Configure an authorized target URL, optional OpenAPI spec, and test tokens.
+            Configure an authorized target URL, upload an OpenAPI spec, and run MITRE-mapped checks.
           </p>
         </div>
         <button
@@ -150,10 +167,10 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Target Base URL
+                Target Base URL (e.g. /api/demo or https://staging-api.example.com)
               </label>
               <input
-                type="url"
+                type="text"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 placeholder="https://staging-api.example.com"
@@ -162,23 +179,35 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <label className="text-xs font-semibold text-slate-700">
                   OpenAPI / Swagger JSON or YAML (Optional)
                 </label>
-                <button
-                  type="button"
-                  onClick={handleParseSpec}
-                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-600"
-                >
-                  Parse Endpoints
-                </button>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-600 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    Upload File
+                    <input
+                      type="file"
+                      accept=".json,.yaml,.yml"
+                      onChange={handleSpecUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleParseSpec}
+                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-600"
+                  >
+                    Parse Endpoints
+                  </button>
+                </div>
               </div>
               <textarea
                 rows={7}
                 value={openapiSpec}
                 onChange={(e) => setOpenapiSpec(e.target.value)}
-                placeholder="Paste OpenAPI 3.0 JSON or YAML here..."
+                placeholder="Paste OpenAPI 3.0 JSON or YAML here, or upload a file..."
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50/70 text-slate-900 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
               />
             </div>
@@ -203,15 +232,12 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
             )}
           </div>
 
-          {/* Auth Tokens Card */}
+          {/* Auth Tokens & Custom Headers Card */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
             <div className="flex items-center gap-2 text-slate-900 font-semibold">
               <Users className="w-5 h-5 text-emerald-600" />
-              Test Tokens for BOLA / IDOR &amp; JWT Checks
+              Test Tokens &amp; Custom Headers
             </div>
-            <p className="text-xs text-slate-600">
-              Provide two test user JWTs to detect cross-user object access (BOLA/IDOR).
-            </p>
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
@@ -238,6 +264,57 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50/70 font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                 />
               </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700">
+                  Custom Headers (Optional, e.g. X-API-Key)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCustomHeaders((h) => [...h, { key: '', value: '' }])}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-600"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Header
+                </button>
+              </div>
+              {customHeaders.map((h, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={h.key}
+                    onChange={(e) =>
+                      setCustomHeaders((prev) =>
+                        prev.map((item, idx) => (idx === i ? { ...item, key: e.target.value } : item))
+                      )
+                    }
+                    placeholder="Header Name"
+                    className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={h.value}
+                    onChange={(e) =>
+                      setCustomHeaders((prev) =>
+                        prev.map((item, idx) =>
+                          idx === i ? { ...item, value: e.target.value } : item
+                        )
+                      )
+                    }
+                    placeholder="Value"
+                    className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCustomHeaders((prev) => prev.filter((_, idx) => idx !== i))}
+                    className="p-1.5 text-slate-400 hover:text-rose-600"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -273,9 +350,11 @@ export const ScanSetup: React.FC<ScanSetupProps> = ({ onScanComplete }) => {
                 className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
               />
               <div>
-                <div className="text-sm font-medium text-slate-900">BOLA / IDOR &amp; Auth</div>
+                <div className="text-sm font-medium text-slate-900">
+                  BOLA / IDOR, Method Tampering &amp; Data Leaks
+                </div>
                 <div className="text-xs text-slate-500">
-                  Compares Unauthenticated, User A, and User B responses on resource routes.
+                  Compares Unauth, User A, and User B responses and inspects exposed sensitive keys.
                 </div>
               </div>
             </label>

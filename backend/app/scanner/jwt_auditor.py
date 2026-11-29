@@ -7,7 +7,7 @@ from typing import Any, Optional
 import httpx
 import jwt
 
-from app.models import Finding, JwtAuditResponse, Severity
+from app.models import Finding, IrPlaybook, JwtAuditResponse, Severity
 
 SENSITIVE_PAYLOAD_KEYS = {
     "password",
@@ -59,7 +59,7 @@ def _tamper_signature(token: str) -> str:
     if len(parts) != 3 or not parts[2]:
         return token + "tampered"
     sig = parts[2]
-    flipped = ("A" if sig[-1] != "A" else "B")
+    flipped = "A" if sig[-1] != "A" else "B"
     return f"{parts[0]}.{parts[1]}.{sig[:-1]}{flipped}"
 
 
@@ -84,6 +84,9 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                     description="The provided string could not be parsed as a valid JSON Web Token.",
                     evidence=str(exc),
                     remediation="Ensure the token follows the standard header.payload.signature JWS structure.",
+                    owasp_category="API2:2023 Broken Authentication",
+                    mitre_id="T1550.001",
+                    mitre_name="Application Access Token",
                 )
             ],
             summary="Invalid JWT format.",
@@ -101,6 +104,14 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                 description="The token specifies 'alg: none' (or omits an algorithm), disabling cryptographic signature verification.",
                 evidence=f"Header alg={alg!r}",
                 remediation="Enforce an explicit algorithm allowlist (e.g., HS256 or RS256) on the server and reject 'none'.",
+                owasp_category="API2:2023 Broken Authentication",
+                mitre_id="T1550.001",
+                mitre_name="Application Access Token",
+                ir_playbook=IrPlaybook(
+                    containment="Revoke active sessions issued under unverified tokens and block 'alg: none' at the API gateway.",
+                    eradication="Pin an explicit algorithm list in JWT verification middleware.",
+                    verification="Send a forged 'alg: none' token and confirm HTTP 401 Unauthorized.",
+                ),
             )
         )
 
@@ -116,6 +127,14 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                 description="The 'kid' (Key ID) header contains path-traversal or injection-like characters.",
                 evidence=f"kid={kid!r}",
                 remediation="Validate 'kid' against a strict allowlist of known key identifiers before key lookup.",
+                owasp_category="API2:2023 Broken Authentication",
+                mitre_id="T1190",
+                mitre_name="Exploit Public-Facing Application",
+                ir_playbook=IrPlaybook(
+                    containment="Reject tokens with non-alphanumeric 'kid' headers and audit key-store access logs.",
+                    eradication="Map 'kid' via an in-memory dictionary allowlist rather than file paths or SQL queries.",
+                    verification="Test traversal characters in 'kid' and confirm HTTP 401 rejection.",
+                ),
             )
         )
 
@@ -136,6 +155,14 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                 description="The token has no 'exp' claim, meaning it may remain valid indefinitely if leaked.",
                 evidence="Claim 'exp' is absent.",
                 remediation="Always set a short-lived 'exp' claim (e.g., 15–60 minutes for access tokens).",
+                owasp_category="API2:2023 Broken Authentication",
+                mitre_id="T1550.001",
+                mitre_name="Application Access Token",
+                ir_playbook=IrPlaybook(
+                    containment="Rotate signing keys or revoke long-lived sessions if token exposure is suspected.",
+                    eradication="Require 'exp' in token issuance and enforce verify_exp=True on validation.",
+                    verification="Decode a newly issued token and verify 'exp' is within policy.",
+                ),
             )
         )
     elif isinstance(exp, (int, float)):
@@ -152,6 +179,9 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                     description="The token's 'exp' timestamp is in the past.",
                     evidence=f"Expired at {expires_at}",
                     remediation="Refresh the token before running active endpoint checks.",
+                    owasp_category="API2:2023 Broken Authentication",
+                    mitre_id="T1550.001",
+                    mitre_name="Application Access Token",
                 )
             )
         if isinstance(iat, (int, float)) and (exp - iat) > 7 * 86400:
@@ -166,6 +196,9 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                     description=f"Token validity spans {days} days, increasing risk if a token is compromised.",
                     evidence=f"exp - iat = {days} days",
                     remediation="Use short-lived access tokens paired with rotating refresh tokens.",
+                    owasp_category="API2:2023 Broken Authentication",
+                    mitre_id="T1550.001",
+                    mitre_name="Application Access Token",
                 )
             )
 
@@ -181,6 +214,9 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                 description="Missing issuer ('iss') or audience ('aud') claims makes cross-service token replay easier.",
                 evidence=f"Absent claims: {', '.join(missing)}",
                 remediation="Include and strictly validate both 'iss' and 'aud' claims.",
+                owasp_category="API2:2023 Broken Authentication",
+                mitre_id="T1550.001",
+                mitre_name="Application Access Token",
             )
         )
 
@@ -196,6 +232,14 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                 description="JWT payloads are Base64URL-encoded (not encrypted) and readable by anyone holding the token.",
                 evidence=f"Sensitive keys found: {', '.join(leaked_keys)}",
                 remediation="Never store passwords, secrets, or sensitive PII inside standard JWS payloads; use JWE or opaque references.",
+                owasp_category="API3:2023 Broken Object Property Level Authorization",
+                mitre_id="T1552",
+                mitre_name="Unsecured Credentials",
+                ir_playbook=IrPlaybook(
+                    containment="Invalidate existing tokens containing sensitive claims and rotate exposed credentials.",
+                    eradication="Strip sensitive fields from JWT claim generation; keep only subject ID and scopes.",
+                    verification="Inspect newly issued JWT payloads to confirm no PII or secrets appear.",
+                ),
             )
         )
 
@@ -218,6 +262,14 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                         description="The token signature verified against a well-known default development secret.",
                         evidence=f"Matched common dev secret pattern (length {len(candidate)}).",
                         remediation="Rotate immediately to a cryptographically random secret of at least 256 bits (32+ bytes).",
+                        owasp_category="API2:2023 Broken Authentication",
+                        mitre_id="T1552.001",
+                        mitre_name="Credentials In Files / Config",
+                        ir_playbook=IrPlaybook(
+                            containment="Rotate the JWT signing secret immediately in production secrets manager (invalidating forged tokens).",
+                            eradication="Generate a 256-bit random key and load it exclusively from environment variables.",
+                            verification="Re-run ClarityAPI JWT Inspector on a fresh token to confirm weak secret check passes.",
+                        ),
                     )
                 )
                 break
@@ -235,6 +287,9 @@ def audit_jwt_static(token: str, check_weak_secrets: bool = True) -> JwtAuditRes
                 description="No common static JWT configuration issues were detected.",
                 evidence=f"Algorithm: {alg or 'unknown'}",
                 remediation="Continue enforcing signature, expiry, issuer, and audience validation on the server.",
+                owasp_category="API2:2023 Broken Authentication",
+                mitre_id="T1550.001",
+                mitre_name="Application Access Token",
             )
         )
 
@@ -260,6 +315,7 @@ async def audit_jwt_active(
     target_url: str,
     method: str = "GET",
     check_weak_secrets: bool = True,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> JwtAuditResponse:
     """Run static JWT checks plus safe active verification probes against a target URL."""
     result = audit_jwt_static(token, check_weak_secrets=check_weak_secrets)
@@ -270,7 +326,11 @@ async def audit_jwt_active(
     alg_none_token = _make_alg_none_token(result.payload)
     tampered_token = _tamper_signature(raw_token)
 
-    async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+    client_kwargs: dict[str, Any] = {"timeout": 8.0, "follow_redirects": False}
+    if transport is not None:
+        client_kwargs["transport"] = transport
+
+    async with httpx.AsyncClient(**client_kwargs) as client:
         for check_id, title, probe_token, desc, rem in [
             (
                 "jwt-active-alg-none",
@@ -306,6 +366,14 @@ async def audit_jwt_active(
                             evidence=f"HTTP {resp.status_code} returned for tampered token.",
                             remediation=rem,
                             curl_poc=f"curl -i -X {method.upper()} '{target_url}' -H 'Authorization: Bearer {probe_token}'",
+                            owasp_category="API2:2023 Broken Authentication",
+                            mitre_id="T1550.001",
+                            mitre_name="Application Access Token",
+                            ir_playbook=IrPlaybook(
+                                containment="Block unverified/unsigned JWTs at the API gateway and inspect access logs for forged 'sub' claims.",
+                                eradication="Replace custom Base64 decoding with strict jwt.decode(..., algorithms=['HS256']) verification.",
+                                verification="Re-run ClarityAPI active JWT probe and confirm HTTP 401.",
+                            ),
                         ),
                     )
                 else:
@@ -319,6 +387,9 @@ async def audit_jwt_active(
                             description="The server rejected the invalid/tampered JWT as expected.",
                             evidence=f"HTTP {resp.status_code}",
                             remediation="No action needed.",
+                            owasp_category="API2:2023 Broken Authentication",
+                            mitre_id="T1550.001",
+                            mitre_name="Application Access Token",
                         )
                     )
             except httpx.RequestError as exc:

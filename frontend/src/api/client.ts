@@ -1,5 +1,6 @@
 import type {
   JwtAuditResponse,
+  LogTriageResponse,
   OpenApiParseResponse,
   ScanRequestPayload,
   ScanResponse,
@@ -23,13 +24,21 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const apiClient = {
   health: () => requestJson<{ status: string; service: string }>('/api/health'),
 
+  getDemoTokens: () =>
+    requestJson<{ user_a_token: string; user_b_token: string }>('/api/demo/demo-tokens'),
+
   parseOpenApi: (specContent: string) =>
     requestJson<OpenApiParseResponse>('/api/openapi/parse', {
       method: 'POST',
       body: JSON.stringify({ spec_content: specContent }),
     }),
 
-  auditJwt: (payload: { token: string; target_url?: string; method?: string; check_weak_secrets?: boolean }) =>
+  auditJwt: (payload: {
+    token: string;
+    target_url?: string;
+    method?: string;
+    check_weak_secrets?: boolean;
+  }) =>
     requestJson<JwtAuditResponse>('/api/jwt/audit', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -52,4 +61,12 @@ export const apiClient = {
     }
     return res.text();
   },
+
+  getSampleLog: () => requestJson<{ log_content: string }>('/api/logs/sample'),
+
+  triageLogs: (logContent: string) =>
+    requestJson<LogTriageResponse>('/api/logs/triage', {
+      method: 'POST',
+      body: JSON.stringify({ log_content: logContent }),
+    }),
 };

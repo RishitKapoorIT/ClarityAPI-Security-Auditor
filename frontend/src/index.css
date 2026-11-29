@@ -13,10 +13,43 @@
     transform: translateY(0px) scale(1, 1);
   }
   50% {
-    transform: translateY(-6px) scale(1.02, 0.98);
+    transform: translateY(-7px) scale(1.03, 0.97);
   }
 }
 
-.animate-pip-bob {
-  animation: gentle-bob 1.8s ease-in-out infinite;
+@keyframes lumi-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes lumi-wiggle {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-8deg);
+  }
+  75% {
+    transform: rotate(8deg);
+  }
+}
+
+.animate-lumi-bob {
+  animation: gentle-bob 1.9s ease-in-out infinite;
+}
+
+.animate-lumi-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lumi-blink 4.2s ease-in-out infinite;
+}
+
+.animate-lumi-wiggle {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: lumi-wiggle 2.6s ease-in-out infinite;
 }

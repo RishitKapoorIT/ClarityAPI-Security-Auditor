@@ -140,3 +140,30 @@ We will build the project in **5 orderly phases**. Each phase will be completed 
 - [x] Create `.env.example` and `LICENSE` (MIT)
 - [x] Write a polished `README.md` (features, architecture, local setup, Vercel deployment guide)
 - [x] Add optional GitHub Actions CI workflow (`pytest` + `npm run build`)
+
+---
+
+## 7. v2 Upgrade Roadmap (MITRE ATT&CK, Log Triage, IR, Auth, Profile, Admin & L.U.M.I.)
+
+### Phase 6 — Backend Depth, MITRE ATT&CK, Log Triage & Vercel Demo Mode
+- [x] **MITRE ATT&CK & OWASP API Top 10 Tagging:** Add `owasp_category`, `mitre_id`, `mitre_name`, and structured `ir_playbook` (`containment`, `eradication`, `verification`) to `Finding` in `backend/app/models.py` and populate across `jwt_auditor.py`, `bola_auditor.py`, and `hygiene_checks.py`.
+- [x] **Scanner Depth:** Add HTTP Method Tampering checks (`POST`/`PUT`/`DELETE` on auth routes) and Sensitive Data Exposure checks (`password_hash`, `api_key`, `ssn`, etc. in JSON responses).
+- [x] **API Log Triage & IR Engine (`backend/app/scanner/log_triage.py`):** Parse Nginx/FastAPI/API access logs to detect BOLA/IDOR enumeration, auth brute-force spikes, and path traversal/injection probes, returning IR incident cards + MITRE tags. Add `POST /api/logs/triage` and `GET /api/logs/sample`.
+- [x] **Built-in Live Demo Mode on Vercel:** Mount safe `demo_target` routes directly under `/api/demo/*` in `backend/app/main.py` so **Load Demo Target** works out-of-the-box on both Vercel and localhost.
+- [x] **Update `export.py` & `pytest`:** Include MITRE ATT&CK tags and IR playbooks in Markdown exports and add unit tests for log triage, method tampering, and `/api/demo/*`.
+
+### Phase 7 — Proper Login, User Profile & Admin Dashboard
+- [ ] **Proper Login & Registration (`LoginScreen.tsx`):** Remove pre-filled default credentials; provide clean Sign In / Create Account tabs with validation, plus clickable **Demo User** badges below (`alice_sec`, `bob_dev`, and `admin`) for quick testing.
+- [ ] **User Profile (`ProfileView.tsx`):** Persist user session and per-user scan/log-triage history in `localStorage` so users can view past scores, inspect saved reports anytime, or delete old entries.
+- [ ] **Admin Dashboard (`AdminView.tsx`):** Dedicated Admin-only tab showing all users who logged in, total sites/APIs checked per user, and a breakdown of finding severities & vulnerability categories discovered.
+
+### Phase 8 — L.U.M.I. Companion Upgrade & Viewport Fix
+- [ ] **Rename Pip → L.U.M.I.** (*Log, URL & Mitigation Inspector*) with a refreshed, super-cute animated SVG design (blinking eyes, ear/antenna wiggle, gentle float, and hover pop).
+- [ ] **Page-Aware Guidance:** Context-specific notes and tips for every page (`login`, `scan`, `jwt`, `logs`, `results`, `profile`, `admin`).
+- [ ] **Future-Ready AI Chat Drawer:** Add an interactive "Ask L.U.M.I." mini-chat input inside the speech bubble (currently answered by smart built-in AppSec/IR knowledge, structured cleanly for a future LLM API hookup).
+- [ ] **Fix Paused Speech Bubble Clipping:** Ensure that when L.U.M.I. is paused/docked in the bottom-right corner (or roaming near screen edges), the speech bubble and Pause/Play/Close controls always clamp cleanly inside the viewport.
+
+### Phase 9 — Frontend Integration (`Log Triage`, `Results`, `ScanSetup`) & Deploy
+- [ ] **New `LogTriageView.tsx` Tab:** Paste or upload `.log`/`.txt` access logs, click **Load Sample Attack Log**, inspect detected incidents with MITRE tags and IR playbooks.
+- [ ] **Upgrade `ScanSetup.tsx` & `ResultsView.tsx`:** Add drag-and-drop `.json`/`.yaml` OpenAPI file upload, custom auth headers, Vercel-compatible **Load Demo Target** (`/api/demo`), MITRE ATT&CK coverage strip, and expandable IR Playbook checklists.
+- [ ] **Verify & Deploy:** Run `pytest`, `npm run build`, push to GitHub, and redeploy to Vercel.
